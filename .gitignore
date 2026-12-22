@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+*.pem
+private/
+*.sql.gz
+*.db
+*.sqlite*
+coverage/
+dist/
+public/

@@ -1,0 +1,145 @@
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { authenticate } from './auth'
+import { registerChat, upgradeChat } from './chat'
+import { ApiError, now, one, run, type AppEnv, type Bindings } from './core'
+import { cleanupPhotos, decreaseScores, registerExercises } from './exercises'
+import { registerFeeds } from './feeds'
+import { registerMatching } from './matching'
+import { media } from './media'
+import { registerMembers } from './members'
+import { deleteExpiredTokens, notifyInactive, registerNotifications } from './notifications'
+import { registerPictureUploads } from './pictures'
+import { handleError, registerPolicies } from './responses'
+import { site } from './site'
+import { registerTimers } from './timers'
+
+export { ChatRoom } from './chat'
+export { NotificationDelivery } from './notifications'
+
+const domains = {
+  prod: ['https://undabang.site', 'https://www.undabang.site'],
+  dev: ['https://dev.undabang.site'],
+}
+const methods = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD']
+const allowedHeaders = ['authorization', 'accept', 'content-type', 'x-fcm-token', 'cache-control', 'pragma']
+
+export function createApi(guard = authenticate()) {
+  const app = new Hono<AppEnv>()
+  app.onError(handleError)
+  app.use('*', async (c, next) => {
+    c.header('Cache-Control', 'no-store')
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Vary', 'Origin')
+    const origin = c.req.header('origin')
+    if (origin !== undefined) {
+      if (!domains[c.env.STAGE].includes(origin)) return c.body(null, 403)
+      c.header('Access-Control-Allow-Origin', origin)
+      c.header('Access-Control-Allow-Credentials', 'true')
+    }
+    if (c.req.method === 'OPTIONS') {
+      const requested = c.req.header('access-control-request-headers')
+      if (!origin || !methods.includes(c.req.header('access-control-request-method') ?? '') ||
+        requested?.split(',').some(h => !allowedHeaders.includes(h.trim().toLowerCase()))) return c.body(null, 403)
+      c.header('Access-Control-Allow-Methods', methods.join(', '))
+      c.header('Access-Control-Allow-Headers', allowedHeaders.join(', '))
+      c.header('Access-Control-Max-Age', '3600')
+      return c.body(null, 204)
+    }
+    if (!methods.includes(c.req.method)) throw new ApiError('METHOD_NOT_ALLOWED')
+    await next()
+  })
+  app.use('*', bodyLimit({ maxSize: 50 * 1024 * 1024, onError: c => c.body(null, 413) }))
+  app.use('/api/*', guard)
+  app.use('/auth/*', guard)
+  registerPolicies(app)
+  registerMembers(app)
+  registerMatching(app)
+  registerNotifications(app)
+  registerTimers(app)
+  registerExercises(app)
+  registerFeeds(app)
+  registerChat(app)
+  registerPictureUploads(app)
+  return app
+}
+
+const api = createApi()
+
+async function dispatch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url)
+  const host = url.hostname
+  const dev = env.STAGE === 'dev'
+  const preview = host === `undabang-${env.STAGE}.pedogunu.workers.dev` || host === 'localhost' || host === '127.0.0.1'
+  if (/%2f|%5c|%00|\/\//i.test(url.pathname)) return new Response(null, { status: 400 })
+  if (host === 'media.undabang.site' || (preview && url.pathname.startsWith('/media/'))) {
+    if (preview) {
+      url.pathname = url.pathname.slice('/media'.length)
+      request = new Request(url, request)
+    }
+    return media(request, env)
+  }
+  if (host === (dev ? 'dev-chat.undabang.site' : 'chat.undabang.site') || (preview && url.pathname === '/ws/chat')) {
+    if (url.pathname !== '/ws/chat') return new Response(null, { status: 404 })
+    const origin = request.headers.get('Origin')
+    if (origin && !domains[env.STAGE].includes(origin)) return new Response(null, { status: 403 })
+    return upgradeChat(request, env)
+  }
+  if (host === 'api.undabang.site' || (preview && /^\/(?:api|open|auth\/v1|docs|_health)(?:\/|$)/.test(url.pathname))) {
+    if (dev && !preview) {
+      if (!url.pathname.startsWith('/dev/')) return new Response(null, { status: 404 })
+      url.pathname = url.pathname.slice(4)
+      request = new Request(url, request)
+    }
+    if (url.pathname === '/_health' && request.method === 'GET') {
+      const ready = await one(env.DB, 'SELECT 1 FROM policies LIMIT 1')
+      return Response.json({ status: ready ? 'UP' : 'DOWN' }, { status: ready ? 200 : 503, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (url.pathname.startsWith('/docs/')) return site(request, env, true)
+    return api.fetch(request, env, ctx)
+  }
+  if (!dev && host === 'www.undabang.site' && !url.pathname.startsWith('/legal/')) {
+    url.hostname = 'undabang.site'
+    return Response.redirect(url.toString(), 308)
+  }
+  if (preview || domains[env.STAGE].includes('https://' + host)) return site(request, env)
+  return new Response(null, { status: 404 })
+}
+
+// One trigger per deployment. Use the event's timestamp, not the delivery time.
+export async function schedule(env: Bindings, epoch: number) {
+  const local = now(epoch)
+  const date = local.slice(0, 10)
+  const time = local.slice(11, 16)
+  const job = time === '03:00' ? 'score' : time === '18:00' ? 'reminder'
+    : time === '05:00' && new Date(date).getUTCDay() === 0 ? 'tokens' : null
+  if (!job) {
+    await cleanupPhotos(env)
+    await run(env.DB, 'DELETE FROM chat_tickets WHERE expires_at <= ?', epoch)
+    return
+  }
+  const acquired = await one(env.DB, `INSERT OR IGNORE INTO scheduled_runs(job,run_date) VALUES(?,?) RETURNING job`, job, date)
+  if (!acquired) return
+  try {
+    if (job === 'score') await decreaseScores(env, date)
+    if (job === 'reminder') await notifyInactive(env, date)
+    if (job === 'tokens') await deleteExpiredTokens(env, date)
+  } catch (error) {
+    await run(env.DB, 'DELETE FROM scheduled_runs WHERE job=? AND run_date=?', job, date)
+    if (env.SLACK_WEBHOOK) {
+      await fetch(env.SLACK_WEBHOOK, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: `[운다방 ${env.STAGE}] ${date} ${job} 배치 작업 실패` }),
+      })
+    }
+    throw error
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try { return await dispatch(request, env, ctx) }
+    catch (error) { return handleError(error instanceof Error ? error : new Error()) }
+  },
+  async scheduled(controller, env) { await schedule(env, controller.scheduledTime) },
+} satisfies ExportedHandler<Bindings>

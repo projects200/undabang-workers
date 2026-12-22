@@ -1,0 +1,106 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "undabang",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-14",
+  "workers_dev": true,
+  "preview_urls": false,
+  "env": {
+    "dev": {
+      "name": "undabang-dev",
+      "vars": {
+        "STAGE": "dev",
+        "POOL_ID": "ap-northeast-2_ZaM3Wit0T",
+        "CLIENT_IDS": "5jghi1s4b03qv3u3c038tnmb5u,7tn7oqldqfhn8upq1u5986rhsq",
+        "WEB_PREFIX": "site/21076f04ea9cb7a1"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "undabang-dev",
+          "database_id": "11c5ce64-9c75-47b9-81b7-d75aa40b29fc"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "undabang-dev-media"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "CHAT",
+            "class_name": "ChatRoom"
+          },
+          {
+            "name": "NOTIFICATIONS",
+            "class_name": "NotificationDelivery"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "ChatRoom",
+            "NotificationDelivery"
+          ]
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "*/5 * * * *"
+        ]
+      }
+    },
+    "prod": {
+      "name": "undabang-prod",
+      "vars": {
+        "STAGE": "prod",
+        "POOL_ID": "ap-northeast-2_ol2sa5dxr",
+        "CLIENT_IDS": "34bm3gntonir59k188h548nh46,3gt9bgm7rein2r6piiipaqk10c",
+        "WEB_PREFIX": "site/29b275703dc91098"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "undabang-prod",
+          "database_id": "6ab0ed21-c5fa-4930-ada2-9146fd4feaaa"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "undabang-prod-media"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "CHAT",
+            "class_name": "ChatRoom"
+          },
+          {
+            "name": "NOTIFICATIONS",
+            "class_name": "NotificationDelivery"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "ChatRoom",
+            "NotificationDelivery"
+          ]
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "*/5 * * * *"
+        ]
+      }
+    }
+  }
+}
