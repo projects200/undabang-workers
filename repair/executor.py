@@ -403,6 +403,13 @@ def repair(job):
     else:
         from frames import locate
     release = ROOT / 'releases' / job['version']
+    if not release.exists():
+        if __package__:
+            from .snapshots import fetch_release
+        else:
+            from snapshots import fetch_release
+        stage = job['stage']
+        fetch_release(stage, job['version'], read_token(ROOT / 'private' / f'{stage}.token'))
     require(release.resolve() == release and release.is_dir())
     sources, examples, locations = context(release, locate(release, job['frames']))
     if not sources:

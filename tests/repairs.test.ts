@@ -120,6 +120,26 @@ test('executor access is stage-bound, authenticated, bounded and cannot forward 
   } finally { f.close() }
 })
 
+test('only the executor can fetch an exact, version-bound snapshot, never general bucket contents', async () => {
+  const f = fixture()
+  try {
+    const paths: string[] = []
+    f.env.MEDIA = { async get(path: string) {
+      paths.push(path)
+      return { body: new Blob(['archive']).stream(), size: 7 }
+    } } as unknown as R2Bucket
+    const url = `${root}release/${version}`
+    expect((await f.request(url, {})).status).toBe(401)
+    expect((await f.request(`${url}?other=1`, { headers })).status).toBe(404)
+    expect((await f.request(`${root}release/uploads/profile.jpg`, { headers })).status).toBe(404)
+    expect((await f.request(url, { method: 'POST', headers })).status).toBe(405)
+    const file = await f.request(url, { headers })
+    expect(file.headers.get('cache-control')).toContain('no-store')
+    expect(await file.text()).toBe('archive')
+    expect(paths).toEqual([`repair/releases/${version}.tar.gz`])
+  } finally { f.close() }
+})
+
 test('lost claim responses recover the exact lease and only identical verified results may be replayed', async () => {
   const f = fixture()
   try {

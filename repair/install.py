@@ -1,4 +1,4 @@
-"""Install the local verifier snapshot for one exact Wrangler deployment, without GitHub."""
+"""Package the exact Wrangler release. Only a local operator can install host tooling."""
 
 import argparse
 import io
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEST = 'relocations/undabang/repair'
 
 
-def release_archive(source_map: Path) -> bytes:
+def release_archive(source_map: Path, *, bootstrap=False) -> bytes:
     mapping = json.loads(source_map.read_bytes())
     sources = {}
     for name, body in zip(mapping['sources'], mapping['sourcesContent'], strict=True):
@@ -23,9 +23,11 @@ def release_archive(source_map: Path) -> bytes:
     if not {'src/index.ts', 'src/repairs.ts', 'src/exercises-score.ts'} <= sources.keys():
         raise ValueError('Missing application sources in deployment map')
     payload = io.BytesIO()
+    patterns = ['src/*.ts', 'tests/*.ts', 'migrations/*.sql', 'package.json', 'bun.lock', 'tsconfig.json']
+    if bootstrap:
+        patterns.extend(['repair/Verifier.Dockerfile', 'repair/frames.mjs', 'repair/*.py'])
     with tarfile.open(fileobj=payload, mode='w:gz', compresslevel=2) as archive:
-        for pattern in ('src/*.ts', 'tests/*.ts', 'migrations/*.sql', 'package.json', 'bun.lock', 'tsconfig.json',
-                        'repair/Verifier.Dockerfile', 'repair/frames.mjs', 'repair/*.py'):
+        for pattern in patterns:
             for source in sorted(ROOT.glob(pattern)):
                 if not source.is_file() or source.is_symlink():
                     raise ValueError('Not a regular source file')
@@ -59,12 +61,12 @@ tar xzf - -C "$tmp" --no-same-owner
 chmod 644 "$tmp/index.js.map"
 docker build --load --quiet -t "undabang-verifier:$version" -f "$tmp/repair/Verifier.Dockerfile" "$tmp"
 mv "$tmp" "releases/$version"
-for src in executor.py frames.py test_executor.py; do
+for src in executor.py frames.py test_executor.py snapshots.py Verifier.Dockerfile frames.mjs; do
   install -m 600 "releases/$version/repair/$src" ".$src.tmp"
   mv -f ".$src.tmp" "$src"
 done'''
     subprocess.run(['ssh', '-o', 'BatchMode=yes', 'rocky-desktop', cmd],
-                   input=release_archive(source_map), check=True, timeout=900)
+                   input=release_archive(source_map, bootstrap=True), check=True, timeout=900)
 
 
 if __name__ == '__main__':

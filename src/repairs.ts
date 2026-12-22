@@ -126,11 +126,22 @@ async function readBody(req: Request) {
 export async function repairEndpoint(req: Request, env: Bindings): Promise<Response> {
   const root = `https://undabang-${env.STAGE}.pedogunu.workers.dev/_internal/repairs/`
   if ((env.STAGE !== 'dev' && env.STAGE !== 'prod') || !req.url.startsWith(root)) return empty(404)
-  const action = req.url.slice(root.length)
-  if (action !== 'claim' && action !== 'result' && action !== 'status') return empty(404)
+  const path = req.url.slice(root.length)
+  const snapshot = path.startsWith('release/') ? path.slice('release/'.length) : ''
+  const action = path === 'claim' || path === 'result' || path === 'status' ? path
+    : versionId.test(snapshot) ? 'release' : null
+  if (!action) return empty(404)
   const auth = req.headers.get('Authorization') ?? ''
   if (!hex.test(env.REPAIR_TOKEN) || !/^Bearer [0-9a-f]{64}$/.test(auth) ||
     !crypto.subtle.timingSafeEqual(encoder.encode(env.REPAIR_TOKEN), encoder.encode(auth.slice(7)))) return empty(401)
+  if (action === 'release') {
+    if (req.method !== 'GET') return empty(405)
+    const file = await env.MEDIA.get(`repair/releases/${snapshot}.tar.gz`)
+    if (!file) return empty(404)
+    return new Response(file.body, { headers: {
+      'Cache-Control': 'private, no-store', 'Content-Type': 'application/gzip', 'Content-Length': String(file.size),
+    } })
+  }
   if (req.method !== (action === 'status' ? 'GET' : 'POST')) return empty(405)
   if (action === 'status') {
     if (req.body || (req.headers.get('Content-Length') ?? '0') !== '0') return empty(400)

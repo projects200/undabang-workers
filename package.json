@@ -3,12 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.3.14",
   "scripts": {
+    "build": "bun run check && tsc -p tests/tsconfig.json --noEmit && bun test && python -B -m unittest discover -s repair -p 'test_*.py'",
     "check": "tsc --noEmit",
     "test": "bun test",
     "dev": "wrangler dev --env dev",
-    "deploy:dev": "wrangler deploy --env dev",
-    "deploy:prod": "wrangler deploy --env prod"
+    "deploy:dev": "python -B -m repair.deploy dev",
+    "deploy:prod": "python -B -m repair.deploy prod"
   },
   "dependencies": {
     "hono": "4.13.27",
