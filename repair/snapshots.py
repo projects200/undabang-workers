@@ -43,7 +43,7 @@ def unpack(data, directory):
 
 
 def fetch_release(stage, version, token):
-    if stage not in ('prod', 'dev') or not re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', version):
+    if stage != 'prod' or not re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', version):
         raise ValueError('Invalid release identifier')
     releases = ROOT / 'releases'
     destination = releases / version

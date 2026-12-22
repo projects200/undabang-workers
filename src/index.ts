@@ -10,6 +10,7 @@ import { media } from './media'
 import { registerMembers } from './members'
 import { deleteExpiredTokens, notifyInactive, registerNotifications } from './notifications'
 import { registerPictureUploads } from './pictures'
+import { isPreviewHost, previewRequest } from './preview'
 import { recordFailure, repairEndpoint } from './repairs'
 import { handleError, registerPolicies } from './responses'
 import { site } from './site'
@@ -22,6 +23,10 @@ export { RepairQueue } from './repairs'
 const domains = {
   prod: ['https://undabang.site', 'https://www.undabang.site'],
   dev: ['https://dev.undabang.site'],
+}
+function acceptsOrigin(env: Bindings, origin: string) {
+  return domains[env.STAGE].includes(origin) ||
+    (env.STAGE === 'dev' && origin.startsWith('https://') && isPreviewHost(origin.slice(8)))
 }
 const methods = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD']
 const allowedHeaders = ['authorization', 'accept', 'content-type', 'x-fcm-token', 'cache-control', 'pragma']
@@ -41,7 +46,7 @@ export function createApi(guard = authenticate()) {
     c.header('Vary', 'Origin')
     const origin = c.req.header('origin')
     if (origin !== undefined) {
-      if (!domains[c.env.STAGE].includes(origin)) return c.body(null, 403)
+      if (!acceptsOrigin(c.env, origin)) return c.body(null, 403)
       c.header('Access-Control-Allow-Origin', origin)
       c.header('Access-Control-Allow-Credentials', 'true')
     }
@@ -79,27 +84,28 @@ async function dispatch(request: Request, env: Bindings, ctx: ExecutionContext):
   const host = url.hostname
   if (url.pathname.startsWith('/_internal/repairs/')) return repairEndpoint(request, env)
   const dev = env.STAGE === 'dev'
-  const preview = host === `undabang-${env.STAGE}.pedogunu.workers.dev` || host === 'localhost' || host === '127.0.0.1'
+  const direct = host === 'localhost' || host === '127.0.0.1' ||
+    (dev ? isPreviewHost(host) : host === 'undabang-prod.pedogunu.workers.dev')
   if (/%2f|%5c|%00|\/\//i.test(url.pathname)) return new Response(null, { status: 400 })
-  if (host === 'media.undabang.site' || (preview && url.pathname.startsWith('/media/'))) {
-    if (preview) {
+  if (dev && !direct) return new Response(null, { status: 404 })
+  if (!dev) {
+    const forwarded = previewRequest(request, env, url)
+    if (forwarded) return forwarded instanceof Response ? forwarded : fetch(forwarded)
+  }
+  if (host === 'media.undabang.site' || (direct && url.pathname.startsWith('/media/'))) {
+    if (direct) {
       url.pathname = url.pathname.slice('/media'.length)
       request = new Request(url, { method: request.method, headers: request.headers, body: request.body })
     }
     return media(request, env)
   }
-  if (host === (dev ? 'dev-chat.undabang.site' : 'chat.undabang.site') || (preview && url.pathname === '/ws/chat')) {
+  if (host === 'chat.undabang.site' || (direct && url.pathname === '/ws/chat')) {
     if (url.pathname !== '/ws/chat') return new Response(null, { status: 404 })
     const origin = request.headers.get('Origin')
-    if (origin && !domains[env.STAGE].includes(origin)) return new Response(null, { status: 403 })
+    if (origin && !acceptsOrigin(env, origin)) return new Response(null, { status: 403 })
     return upgradeChat(request, env)
   }
-  if (host === 'api.undabang.site' || (preview && /^\/(?:api|open|auth\/v1|docs|_health)(?:\/|$)/.test(url.pathname))) {
-    if (dev && !preview) {
-      if (!url.pathname.startsWith('/dev/')) return new Response(null, { status: 404 })
-      url.pathname = url.pathname.slice(4)
-      request = new Request(url, { method: request.method, headers: request.headers, body: request.body })
-    }
+  if (host === 'api.undabang.site' || (direct && /^\/(?:api|open|auth\/v1|docs|_health)(?:\/|$)/.test(url.pathname))) {
     if (url.pathname === '/_health' && request.method === 'GET') {
       const ready = await one(env.DB, 'SELECT 1 FROM policies LIMIT 1')
       return Response.json({ status: ready ? 'UP' : 'DOWN' }, { status: ready ? 200 : 503, headers: { 'Cache-Control': 'no-store' } })
@@ -111,7 +117,7 @@ async function dispatch(request: Request, env: Bindings, ctx: ExecutionContext):
     url.hostname = 'undabang.site'
     return Response.redirect(url.toString(), 308)
   }
-  if (preview || domains[env.STAGE].includes('https://' + host)) return site(request, env)
+  if (direct || domains[env.STAGE].includes('https://' + host)) return site(request, env)
   return new Response(null, { status: 404 })
 }
 

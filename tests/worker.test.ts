@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose'
 import worker, { createApi, schedule } from '../src/index'
 import { authenticate } from '../src/auth'
+import { previewRequest } from '../src/preview'
 import { one, run } from '../src/core'
 import { fixture } from './helpers'
 
@@ -45,35 +46,65 @@ test('mapped social subjects survive the pool move; unverified email and caller 
   } finally { f.close() }
 })
 
-test('development API has a separate routing, CORS, media and web trust boundary', async () => {
+test('legacy debug paths reach the fixed Preview without forwarding unrelated credentials', async () => {
+  const f = fixture(() => {})
+  try {
+    const preview = 'https://develop-undabang-prod.pedogunu.workers.dev'
+    const route = (path: string, init?: RequestInit) => {
+      const url = new URL('https://' + path)
+      return previewRequest(new Request(url, init), f.env, url)
+    }
+    const forwarded = route('api.undabang.site/dev/api/v1/login?key=1', {
+      method: 'POST', body: '{}',
+      headers: { Authorization: 'Bearer dev', 'X-Fcm-Token': 'test-device', cookie: 'session=private', 'X-User-Id': 'spoof' },
+    })
+    if (!(forwarded instanceof Request)) throw Error('Expected a Preview request')
+    expect(forwarded.url).toBe(`${preview}/api/v1/login?key=1`)
+    expect(forwarded.headers.get('Authorization')).toBe('Bearer dev')
+    expect(forwarded.headers.get('X-Fcm-Token')).toBe('test-device')
+    expect(forwarded.headers.has('Cookie')).toBe(false)
+    expect(forwarded.headers.has('X-User-Id')).toBe(false)
+    expect(await forwarded.text()).toBe('{}')
+    expect(route('api.undabang.site/api/v1/profile')).toBeNull()
+    expect(route('api.undabang.site/dev/_internal/repairs/status')).toMatchObject({ status: 404 })
+    expect(route('media.undabang.site/dev/uploads/a.png')).toMatchObject({ url: `${preview}/media/dev/uploads/a.png` })
+    expect(route('dev-chat.undabang.site/ws/chat?chatTicket=a')).toMatchObject({ url: `${preview}/ws/chat?chatTicket=a` })
+    expect(route('dev.undabang.site/')).toMatchObject({ status: 403 })
+    f.env.DEV_WEB_IPS = '192.0.2.8'
+    expect(route('dev.undabang.site/', { headers: { 'CF-Connecting-IP': '192.0.2.8' } })).toMatchObject({ url: `${preview}/` })
+  } finally { f.close() }
+})
+
+test('isolated branch Preview serves its own API and assets, never production or repair credentials', async () => {
   const f = fixture(() => {})
   try {
     const ctx = { waitUntil(task: Promise<unknown>) { return task } } as unknown as ExecutionContext
     const call = (url: string, init?: RequestInit) => worker.fetch(
       new Request('https://' + url, init) as Request<unknown, IncomingRequestCfProperties>, f.env, ctx)
-    const api = 'api.undabang.site/dev/api/v1/profile'
+    const host = 'develop-undabang-prod.pedogunu.workers.dev'
+    const api = `${host}/api/v1/profile`
     const preflight = (origin: string) => call(api, { method: 'OPTIONS', headers: { Origin: origin,
       'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'Authorization,Content-Type' } })
     expect((await preflight('https://undabang.site')).status).toBe(403)
     expect((await preflight('https://dev.undabang.site')).status).toBe(204)
     expect((await call(api)).status).toBe(401)
     expect((await call('api.undabang.site/open/v1/nicknames/check?nickname=abc')).status).toBe(404)
-    expect((await call('api.undabang.site/dev/open/v1/nicknames/check?nickname=abc')).status).toBe(200)
-    expect((await call('dev.undabang.site/')).status).toBe(403)
+    expect((await call(`${host}/open/v1/nicknames/check?nickname=abc`)).status).toBe(200)
+    expect((await call(`${host}/_internal/repairs/status`)).status).toBe(404)
+    expect((await preflight(`https://${host}`)).status).toBe(204)
+    expect((await preflight(`https://${host}.example.com`)).status).toBe(403)
     f.env.WEB_PREFIX = 'site/one'
-    f.env.DEV_WEB_IPS = '192.0.2.8'
     await f.env.MEDIA.put('site/one/index.html', 'home')
     await f.env.MEDIA.put('site/one/404.html', 'missing')
-    const allowed = { headers: { 'CF-Connecting-IP': '192.0.2.8' } }
-    expect(await (await call('dev.undabang.site/', allowed)).text()).toBe('home')
-    expect((await call('dev.undabang.site/missing', allowed)).status).toBe(404)
-    expect((await call('dev-chat.undabang.site/ws/chat')).status).toBe(426)
+    expect(await (await call(`${host}/`)).text()).toBe('home')
+    expect((await call(`${host}/missing`)).status).toBe(404)
+    expect((await call(`${host}/ws/chat`)).status).toBe(426)
     const image = 'uploads/exercises/x/a b.png'
     await f.env.MEDIA.put(image, 'picture')
     await f.env.MEDIA.put('trash/'+image, 'private')
-    expect(await (await call(`media.undabang.site/dev/${image}`)).text()).toBe('picture')
+    expect(await (await call(`${host}/media/dev/${image}`)).text()).toBe('picture')
     for (const key of ['prod/'+image, 'dev/trash/'+image, 'dev/site/index.html', 'dev/uploads/%2E%2E/trash/'+image]) {
-      expect((await call('media.undabang.site/'+key)).status).toBe(404)
+      expect((await call(`${host}/media/`+key)).status).toBe(404)
     }
   } finally { f.close() }
 })

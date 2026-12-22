@@ -1,9 +1,9 @@
 /// <reference types="bun" />
 import assert from 'node:assert/strict'
 
-const stage = process.argv[2]
-assert(stage === 'dev' || stage === 'prod', 'Specify dev or prod')
-const host = `https://undabang-${stage}.pedogunu.workers.dev`
+const branch = process.argv[2]
+if (branch) assert.match(branch, /^[a-z0-9-]{1,48}$/)
+const host = `https://${branch ? branch + '-' : ''}undabang-prod.pedogunu.workers.dev`
 const get = (path: string) => fetch(host + path, { signal: AbortSignal.timeout(12_000), redirect: 'manual' })
 const [health, policy, profile, docs, chat] = await Promise.all([
   get('/_health'), get('/open/v1/policy-groups/exercise-score/policies'), get('/api/v1/profile'), get('/docs/index.html'), get('/ws/chat'),
@@ -17,9 +17,8 @@ assert.equal((await profile.json()).code, 'AUTHENTICATION_FAILED')
 assert.equal(docs.status, 200)
 assert.match(docs.headers.get('content-type') ?? '', /^text\/html/)
 assert.equal(chat.status, 426)
-if (stage === 'prod') {
-  const home = await get('/')
-  assert.equal(home.status, 200)
-  assert.match(await home.text(), /<title>운다방<\/title>/)
-}
-console.log(`${stage}: D1, policies, authenticated route, REST Docs and WebSocket boundary verified`)
+const home = await get('/')
+assert.equal(home.status, 200)
+assert.match(await home.text(), branch ? /<title>운다방 DEV<\/title>/ : /<title>운다방<\/title>/)
+assert.equal((await get('/_internal/repairs/status')).status, branch ? 404 : 401)
+console.log(`${host}: D1, policies, protected routes, REST Docs, WebSocket, website and executor boundary verified`)

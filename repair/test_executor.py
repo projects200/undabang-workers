@@ -12,7 +12,7 @@ else:
 
 
 JOB = {
-    'id': 'a' * 64, 'stage': 'dev', 'method': 'GET', 'route': '/api/v1/exercises/:exerciseId',
+    'id': 'a' * 64, 'stage': 'prod', 'method': 'GET', 'route': '/api/v1/exercises/:exerciseId',
     'kind': 'RangeError', 'version': '12345678-1234-4567-89ab-123456789012',
     'lease': 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'count': 3, 'deadline': 1800000000000,
     'frames': [{'path': 'src/exercises-score.ts', 'line': 6, 'column': 3}],
@@ -35,13 +35,13 @@ class ExecutorTests(unittest.TestCase):
                 ex.read_token(alias)
 
     def test_rejects_cross_stage_lease_and_untrusted_diagnostics(self):
-        for change in ({'stage': 'prod'}, {'version': '../another-release'}, {'lease': JOB['id']},
+        for change in ({'stage': 'dev'}, {'version': '../another-release'}, {'lease': JOB['id']},
                        {'route': '/api/v1/members?name=private'}, {'method': 'USER-DATA'},
                        {'kind': 'TypeError: private'}, {'message': 'private'},
                        {'frames': [dict(JOB['frames'][0], path='src/../private/dev.token')]},
                        {'frames': [dict(JOB['frames'][0], line=True)]}):
             with self.subTest(change=change), self.assertRaises(ex.Rejected):
-                ex.validate_job(dict(JOB, **change), 'dev')
+                ex.validate_job(dict(JOB, **change), 'prod')
 
     def test_snapshot_excludes_secrets_even_inside_an_approved_module(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,7 +60,7 @@ class ExecutorTests(unittest.TestCase):
                 ex.context(root, frames)
 
     def test_offline_timestamp_case_produces_only_source_and_new_test(self):
-        ex.validate_job(JOB, 'dev')
+        ex.validate_job(JOB, 'prod')
         answer = ex.smoke_case()
         sources = {JOB['frames'][0]['path']: answer['edits'][0]['old']}
         files = ex.overlay(sources, answer)

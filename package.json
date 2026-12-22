@@ -8,9 +8,9 @@
     "build": "bun run check && tsc -p tests/tsconfig.json --noEmit && bun test && python -B -m unittest discover -s repair -p 'test_*.py'",
     "check": "tsc --noEmit",
     "test": "bun test",
-    "dev": "wrangler dev --env dev",
-    "deploy:dev": "python -B -m repair.deploy dev",
-    "deploy:prod": "python -B -m repair.deploy prod"
+    "dev": "wrangler dev",
+    "deploy": "python -B -m repair.deploy",
+    "preview": "wrangler preview"
   },
   "dependencies": {
     "hono": "4.13.27",

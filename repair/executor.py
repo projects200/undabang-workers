@@ -21,7 +21,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parent
-STAGES = ('prod', 'dev')
+STAGES = ('prod',)
 HEX = re.compile('[0-9a-f]{64}')
 VERSION = re.compile('[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}')
 NONCE = re.compile('[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')

@@ -10,27 +10,26 @@ from repair.snapshots import REQUIRED, unpack
 
 
 class DeploymentTests(unittest.TestCase):
-    def test_only_expected_push_may_target_each_stage(self):
-        for branch, stage in [('main', 'prod'), ('develop', 'dev')]:
-            variables = {'WORKERS_CI': '1', 'WORKERS_CI_BRANCH': branch, 'WORKERS_CI_COMMIT_SHA': 'f' * 40}
-            args = deploy_args(stage, variables)
-            self.assertEqual(args[args.index('--env') + 1], stage)
-            for change in ({'WORKERS_CI_BRANCH': 'develop' if branch == 'main' else 'main'},
-                           {'WORKERS_CI_BRANCH': 'feature/no-deploy'}, {'WORKERS_CI_COMMIT_SHA': ''}):
-                with self.assertRaises(ValueError):
-                    deploy_args(stage, {**variables, **change})
-        with self.assertRaises(ValueError):
-            deploy_args('prod', {'WORKERS_CI': '1'})
+    def test_only_main_may_publish_to_the_single_worker(self):
+        variables = {'WORKERS_CI': '1', 'WORKERS_CI_BRANCH': 'main', 'WORKERS_CI_COMMIT_SHA': 'f' * 40}
+        args = deploy_args(variables)
+        self.assertEqual(args[args.index('--tag') + 1], variables['WORKERS_CI_COMMIT_SHA'])
+        for change in ({'WORKERS_CI_BRANCH': 'develop'}, {'WORKERS_CI_BRANCH': 'feature/login'},
+                       {'WORKERS_CI_COMMIT_SHA': ''}, {'WORKERS_CI_BRANCH': ''}):
+            with self.assertRaises(ValueError):
+                deploy_args({**variables, **change})
 
     def test_rejects_misdirected_or_ambiguous_worker_release(self):
         receipt = {'type': 'deploy', 'worker_name': 'undabang-dev', 'version_id': '12345678-1234-4567-89ab-123456789012'}
         line = json.dumps(receipt)
         with self.assertRaises(ValueError):
-            deployed_version('prod', line)
+            deployed_version(line)
+        receipt['worker_name'] = 'undabang-prod'
+        line = json.dumps(receipt)
         with self.assertRaises(ValueError):
-            deployed_version('dev', line + '\n' + line)
+            deployed_version(line + '\n' + line)
         with self.assertRaises(ValueError):
-            deployed_version('dev', json.dumps({**receipt, 'version_id': '../other'}))
+            deployed_version(json.dumps({**receipt, 'version_id': '../other'}))
 
     def test_snapshot_never_overwrites_executor_or_escapes_release(self):
         def package(extra, symlink=False):

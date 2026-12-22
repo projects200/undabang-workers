@@ -78,7 +78,7 @@ function send(env: Bindings, action: 'ingest' | 'claim' | 'result' | 'status', d
 
 export async function recordFailure(env: Bindings, method: string, route: string, error: unknown): Promise<void> {
   const version = env.CF_VERSION_METADATA?.id
-  if (!(error instanceof Error) || !versionId.test(version) || (env.STAGE !== 'prod' && env.STAGE !== 'dev')) return
+  if (env.STAGE !== 'prod' || !(error instanceof Error) || !versionId.test(version)) return
   const frames = sourceFrames(error)
   if (!frames.length) return
   const signature = JSON.stringify({ version, stage: env.STAGE, method: methods[method] ? method : 'INTERNAL',
@@ -124,8 +124,8 @@ async function readBody(req: Request) {
 }
 
 export async function repairEndpoint(req: Request, env: Bindings): Promise<Response> {
-  const root = `https://undabang-${env.STAGE}.pedogunu.workers.dev/_internal/repairs/`
-  if ((env.STAGE !== 'dev' && env.STAGE !== 'prod') || !req.url.startsWith(root)) return empty(404)
+  const root = 'https://undabang-prod.pedogunu.workers.dev/_internal/repairs/'
+  if (env.STAGE !== 'prod' || !req.url.startsWith(root)) return empty(404)
   const path = req.url.slice(root.length)
   const snapshot = path.startsWith('release/') ? path.slice('release/'.length) : ''
   const action = path === 'claim' || path === 'result' || path === 'status' ? path

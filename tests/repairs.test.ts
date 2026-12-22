@@ -4,7 +4,7 @@ import { timingSafeEqual } from 'node:crypto'
 import type { Bindings } from '../src/core'
 import { recordFailure, repairEndpoint, RepairQueue } from '../src/repairs'
 
-const root = 'https://undabang-dev.pedogunu.workers.dev/_internal/repairs/'
+const root = 'https://undabang-prod.pedogunu.workers.dev/_internal/repairs/'
 const token = 'a'.repeat(64)
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 const version = 'a1111111-1111-4111-8111-111111111111'
@@ -39,7 +39,7 @@ function fixture() {
   let queue = new RepairQueue(state)
   const forwarded: string[] = []
   const env = {
-    CF_VERSION_METADATA: { id: version }, STAGE: 'dev', REPAIR_TOKEN: token,
+    CF_VERSION_METADATA: { id: version }, STAGE: 'prod', REPAIR_TOKEN: token,
     REPAIRS: { getByName: () => ({ fetch(url: string, init?: RequestInit) {
       forwarded.push(JSON.stringify({ url, init }))
       return queue.fetch(new Request(url, init))
@@ -84,7 +84,7 @@ test('only normalized source evidence crosses the binding; dedup survives restar
     f.restart()
     await recordFailure(f.env, 'private', '/private', failure('D1_ERROR: private2'))
     const job = await f.next()
-    expect(job).toMatchObject({ stage: 'dev', version, method: 'INTERNAL', route: 'worker', kind: 'D1', count: 2,
+    expect(job).toMatchObject({ stage: 'prod', version, method: 'INTERNAL', route: 'worker', kind: 'D1', count: 2,
       frames: [{ path: 'index.js', line: 123, column: 44 }, { path: 'src/chat.ts', line: 42, column: 9 }] })
     expect(job.id).toMatch(/^[0-9a-f]{64}$/)
     expect(f.forwarded.join('')).not.toContain('private')
@@ -98,7 +98,7 @@ test('only normalized source evidence crosses the binding; dedup survives restar
 test('executor access is stage-bound, authenticated, bounded and cannot forward intake or arbitrary JSON', async () => {
   const f = fixture()
   try {
-    for (const url of [root.replace('-dev.', '-prod.') + 'status', root + 'status?token=x', root + 'ingest']) {
+    for (const url of [root.replace('undabang-', 'develop-undabang-') + 'status', root + 'status?token=x', root + 'ingest']) {
       expect((await f.request(url, { headers })).status).toBe(404)
     }
     for (const Authorization of ['', token, `Bearer ${token.slice(1)}b`, `Bearer ${token}, Bearer ${token}`]) {
