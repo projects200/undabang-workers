@@ -6,6 +6,9 @@ export type Bindings = {
   MEDIA: R2Bucket
   CHAT: DurableObjectNamespace
   NOTIFICATIONS?: DurableObjectNamespace
+  REPAIRS: DurableObjectNamespace
+  CF_VERSION_METADATA: WorkerVersionMetadata
+  REPAIR_TOKEN: string
   WEB_PREFIX: string
   STAGE: 'prod' | 'dev'
   POOL_ID: string

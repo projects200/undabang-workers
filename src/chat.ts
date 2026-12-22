@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { all, fail, id, now, ok, one, run, stmt, uuid, type App, type Bindings, type Ctx } from './core'
 import { distanceMeters } from './matching'
 import { notifyChat } from './notifications'
+import { recordFailure } from './repairs'
 import { broadcastLeave } from './chat-socket'
 
 export { broadcastBlock, ChatRoom, upgradeChat } from './chat-socket'
@@ -178,7 +179,8 @@ export async function saveMessage(env: Bindings, ctx: Pick<ExecutionContext, 'wa
     if (flags.blockActive) fail('MESSAGE_SEND_BLOCKED')
     fail('CHATROOM_OTHER_MEMBER_INACTIVE')
   }
-  ctx.waitUntil(notifyChat(env, roomId, memberId, saved.chatId, content))
+  ctx.waitUntil(notifyChat(env, roomId, memberId, saved.chatId, content)
+    .catch(error => recordFailure(env, 'INTERNAL', 'notification', error)))
   if (broadcast) broadcast(result[3].results[0] as Chat)
   return saved
 }

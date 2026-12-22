@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-14",
   "workers_dev": true,
   "preview_urls": false,
+  "upload_source_maps": true,
   "env": {
     "dev": {
       "name": "undabang-dev",
@@ -27,8 +28,13 @@
           "bucket_name": "undabang-dev-media"
         }
       ],
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "durable_objects": {
         "bindings": [
+          {
+            "name": "REPAIRS",
+            "class_name": "RepairQueue"
+          },
           {
             "name": "CHAT",
             "class_name": "ChatRoom"
@@ -46,6 +52,10 @@
             "ChatRoom",
             "NotificationDelivery"
           ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": ["RepairQueue"]
         }
       ],
       "triggers": {
@@ -75,8 +85,13 @@
           "bucket_name": "undabang-prod-media"
         }
       ],
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "durable_objects": {
         "bindings": [
+          {
+            "name": "REPAIRS",
+            "class_name": "RepairQueue"
+          },
           {
             "name": "CHAT",
             "class_name": "ChatRoom"
@@ -94,6 +109,10 @@
             "ChatRoom",
             "NotificationDelivery"
           ]
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": ["RepairQueue"]
         }
       ],
       "triggers": {

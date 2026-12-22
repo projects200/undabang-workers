@@ -1,5 +1,6 @@
 import { importPKCS8, SignJWT } from 'jose'
 import { all, fail, now, one, run, type Bindings } from './core'
+import { recordFailure } from './repairs';
 
 type Chat = { kind: 'chat'; roomId: number; senderId: string; chatId: number; content: string }
 type Notification = { title?: string; body: string; image?: string }
@@ -196,6 +197,10 @@ export class NotificationDelivery implements DurableObject {
     const delivery = await this.state.storage.get<Delivery>('delivery')
     if (!delivery) return
     if (!this.env.FIREBASE_SERVICE_ACCOUNT) return this.state.storage.deleteAll()
-    await deliver(this.env, delivery, next => this.schedule(next))
+    try { await deliver(this.env, delivery, next => this.schedule(next)) }
+    catch (error) {
+      this.state.waitUntil(recordFailure(this.env, 'INTERNAL', 'notification', error))
+      throw error
+    }
   }
 }

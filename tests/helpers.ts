@@ -4,7 +4,12 @@ import { Hono } from 'hono'
 import { type App, type AppEnv, type Bindings } from '../src/core'
 import { handleError } from '../src/responses'
 
-const schema = readFileSync(new URL('../migrations/0001_undabang.sql', import.meta.url), 'utf8')
+export type Payload<T = unknown> = { succeed: boolean; code: string; message: string; data: T }
+export interface ApiResponse extends Response {
+  json<T = Payload>(): Promise<T>
+}
+
+const schema = readFileSync(`${import.meta.dir}/../migrations/0001_undabang.sql`, 'utf8')
 const member = '11111111-1111-4111-8111-111111111111'
 const other = '22222222-2222-4222-8222-222222222222'
 const values = {
@@ -57,7 +62,11 @@ function bucket() {
       if (!file) return null
       const response = new Response(file.bytes)
       return { ...file.options, key, size: file.bytes.byteLength, body: response.body, arrayBuffer: () => response.arrayBuffer(),
-        httpEtag: '"test"', writeHttpMetadata(h: Headers) { if (file.options.httpMetadata?.contentType) h.set('content-type', file.options.httpMetadata.contentType) } }
+        httpEtag: '"test"', writeHttpMetadata(h: Headers) {
+          const metadata = file.options.httpMetadata
+          const type = metadata instanceof Headers ? metadata.get('content-type') : metadata?.contentType
+          if (type) h.set('content-type', type)
+        } }
     },
     async head(key: string) { return files.has(key) ? { key, size: files.get(key)!.bytes.byteLength } : null },
     async delete(key: string | string[]) { for (const k of [key].flat()) files.delete(k) },
@@ -82,7 +91,7 @@ export function fixture(register: (app: App) => void) {
     await next()
   })
   register(app)
-  const request = async (path: string, init?: RequestInit) => {
+  const request = async (path: string, init?: RequestInit): Promise<ApiResponse> => {
     const tasks: Promise<unknown>[] = []
     const ctx = { waitUntil(p: Promise<unknown>) { tasks.push(p) }, passThroughOnException() {}, props: {} }
     const response = await app.request('https://api.undabang.site' + path, init, env, ctx)

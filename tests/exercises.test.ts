@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test'
 import { now, one, run, stmt } from '../src/core'
 import { cleanupPhotos, decreaseScores, registerExercises } from '../src/exercises'
-import { fixture } from './helpers'
+import { fixture, type Payload } from './helpers'
+
+type Created = Payload<{ exerciseId: number; earnedPoints: number }>
+type Score = { currentUserScore: number; earnableScoreDates: string[]; validWindow: { startDateTime: string } }
+type Photo = { clientImageId: string; pictureId: number }
+type Details = { editedAt: number | null; pictureDataList: Photo[] | null }
 
 const path = '/api/v1/exercises'
 const record = {
@@ -30,18 +35,18 @@ test('later offline clocks win over versions; earlier receipts survive a tombsto
   const { request, close } = await setup()
   try {
     const create = { ...record, createRequestId: keys[0], editedAt: 100 }
-    const first = await (await request(path, json(create))).json()
+    const first = await (await request(path, json(create))).json<Created>()
     const url = `${path}/${first.data.exerciseId}`
     const edit = { ...record, editId: keys[1], baseVersion: 0, editedAt: 200 }
-    expect((await (await request(url, json(edit, 'PATCH'))).json()).data.version).toBe(1)
+    expect((await (await request(url, json(edit, 'PATCH'))).json()).data).toMatchObject({ version: 1 })
     const newer = { ...edit, editId: keys[2], editedAt: 300, exerciseTitle: 'Swim' }
-    expect((await (await request(url, json(newer, 'PATCH'))).json()).data.version).toBe(2)
+    expect((await (await request(url, json(newer, 'PATCH'))).json()).data).toMatchObject({ version: 2 })
     const conflict = await request(url, json({ ...edit, baseVersion: 2, editId: keys[3] }, 'PATCH'))
     expect(conflict.status).toBe(409)
     expect((await conflict.json()).data).toEqual({ exerciseId: first.data.exerciseId, version: 2 })
     const del = `${url}?editId=${keys[4]}`
-    expect((await (await request(del, { method: 'DELETE' })).json()).data.version).toBe(3)
-    expect((await (await request(url, json(edit, 'PATCH'))).json()).data.version).toBe(1)
+    expect((await (await request(del, { method: 'DELETE' })).json()).data).toMatchObject({ version: 3 })
+    expect((await (await request(url, json(edit, 'PATCH'))).json()).data).toMatchObject({ version: 1 })
     expect(await (await request(path, json(create))).json()).toEqual(first)
     expect((await request(url, json(newer, 'PATCH'))).status).toBe(200)
     expect((await request(url, json(record, 'PATCH'))).status).toBe(410)
@@ -52,12 +57,12 @@ test('later offline clocks win over versions; earlier receipts survive a tombsto
 test('legacy no-op retains the body clock, changed text resets CAS and validates metadata', async () => {
   const { request, close } = await setup()
   try {
-    const created = await (await request(path, json({ ...record, editedAt: 10, createRequestId: keys[0] }))).json()
+    const created = await (await request(path, json({ ...record, editedAt: 10, createRequestId: keys[0] }))).json<Created>()
     const url = `${path}/${created.data.exerciseId}`
-    expect((await (await request(url, json(record, 'PATCH'))).json()).data.version).toBe(0)
-    expect((await (await request(url)).json()).data.editedAt).toBe(10)
+    expect((await (await request(url, json(record, 'PATCH'))).json()).data).toMatchObject({ version: 0 })
+    expect((await (await request(url)).json()).data).toMatchObject({ editedAt: 10 })
     await request(url, json({ ...record, exerciseLocation: 'Gym' }, 'PATCH'))
-    expect((await (await request(url)).json()).data.editedAt).toBeNull()
+    expect((await (await request(url)).json()).data).toMatchObject({ editedAt: null })
     expect((await request(url, json({ ...record, editedAt: 999, editId: keys[1], baseVersion: 0 }, 'PATCH'))).status).toBe(409)
     for (const editedAt of [0, '100', 1.5, Date.now() + 600_000]) {
       expect((await request(path, json({ ...record, editedAt, createRequestId: keys[2] }))).status).toBe(400)
@@ -72,13 +77,13 @@ test('a concurrent duplicate scores once and per-day caps respect KST midnight',
     const date = now(Date.now() - 86_400_000).slice(0, 10)
     const active = { ...record, exerciseStartedAt: date + 'T00:00', exerciseEndedAt: date + 'T00:01', createRequestId: keys[0] }
     const [a, b] = await Promise.all([request(path, json(active)), request(path, json(active))])
-    const first = await a.json()
+    const first = await a.json<Created>()
     expect(first.data.earnedPoints).toBe(3)
     expect(await b.json()).toEqual(first)
-    expect((await (await request(path, json({ ...active, createRequestId: keys[1] }))).json()).data.earnedPoints).toBe(2)
+    expect((await (await request(path, json({ ...active, createRequestId: keys[1] }))).json()).data).toMatchObject({ earnedPoints: 2 })
     await run(db, 'UPDATE members SET member_score=50 WHERE member_id=?', member)
-    expect((await (await request(path, json({ ...active, createRequestId: undefined }))).json()).data.earnedPoints).toBe(0)
-    const info = (await (await request('/api/v1/scores/expected-points-info')).json()).data
+    expect((await (await request(path, json({ ...active, createRequestId: undefined }))).json()).data).toMatchObject({ earnedPoints: 0 })
+    const info = (await (await request('/api/v1/scores/expected-points-info')).json<Payload<Score>>()).data
     expect(info.currentUserScore).toBe(50)
     expect(info.earnableScoreDates).not.toContain(date)
     expect(info.validWindow.startDateTime.endsWith('T00:00:00')).toBe(true)
@@ -86,7 +91,7 @@ test('a concurrent duplicate scores once and per-day caps respect KST midnight',
     expect((await (await request(`${path}/count?start=2020-02-28&end=2020-03-01`)).json()).data).toEqual([
       { date: '2020-02-28', exerciseCount: 0 }, { date: '2020-02-29', exerciseCount: 1 }, { date: '2020-03-01', exerciseCount: 0 },
     ])
-    expect((await (await request(`${path}?date=2020-02-29`)).json()).data[0].pictureUrl).toEqual([])
+    expect((await (await request(`${path}?date=2020-02-29`)).json<Payload<{ pictureUrl: string[] }[]>>()).data[0].pictureUrl).toEqual([])
   } finally { close() }
 })
 
@@ -99,7 +104,7 @@ test('ownership and photo membership are checked before destructive writes', asy
     expect((await request(foreign)).status).toBe(403)
     expect((await request(foreign, json(record, 'PATCH'))).status).toBe(403)
     expect((await request(foreign, { method: 'DELETE' })).status).toBe(403)
-    const mine = (await (await request(path, json(record))).json()).data.exerciseId
+    const mine = (await (await request(path, json(record))).json<Created>()).data.exerciseId
     await run(db, `INSERT INTO pictures(picture_id,picture_url) VALUES(1,'uploads/exercises/one.png'),(2,'uploads/exercises/two.png')`)
     await run(db, 'INSERT INTO exercise_pictures(picture_id,exercise_id) VALUES(1,?),(2,41)', mine)
     expect((await request(`${path}/${mine}/pictures?pictureIds=1&pictureIds=2`, { method: 'DELETE' })).status).toBe(403)
@@ -115,7 +120,7 @@ test('missing score policy rolls back a sync creation but permits legacy records
     expect(rejected.status).toBe(500)
     expect(await one(db, 'SELECT count(*) n FROM exercises')).toEqual({ n: 0 })
     const legacy = await request(path, json(record))
-    expect((await legacy.json()).data.earnedPoints).toBe(0)
+    expect((await legacy.json()).data).toMatchObject({ earnedPoints: 0 })
     expect(await one(db, 'SELECT count(*) n FROM exercise_receipts')).toEqual({ n: 0 })
   } finally { close() }
 })
@@ -136,7 +141,7 @@ test('inactivity ignores deleted records, excludes the cutoff itself and floors 
 test('photo mappings replay after normalized deletion, and retry cleanup does not alter the exercise clock', async () => {
   const { db, env, request, close } = await setup()
   try {
-    const created = await (await request(path, json({ ...record, editedAt: 10, createRequestId: keys[0] }))).json()
+    const created = await (await request(path, json({ ...record, editedAt: 10, createRequestId: keys[0] }))).json<Created>()
     const url = `${path}/${created.data.exerciseId}`
     const uploadUrl = `${url}/pictures?uploadRequestId=${keys[1]}&clientImageIds=${keys[2]}&clientImageIds=${keys[3]}`
     const send = (suffix = '') => {
@@ -145,7 +150,7 @@ test('photo mappings replay after normalized deletion, and retry cleanup does no
       for (const name of ['a.png', 'b.png']) body.append('pictures', new File([bytes, suffix], name, { type: 'image/png' }))
       return request(uploadUrl, { method: 'POST', body })
     }
-    const upload = await (await send()).json()
+    const upload = await (await send()).json<Payload<{ pictures: Photo[] }>>()
     const [a, b] = upload.data.pictures
     expect([a.clientImageId, b.clientImageId]).toEqual([keys[2], keys[3]])
     expect((await (await send('changed')).json()).code).toBe('EXERCISE_REQUEST_ID_REUSED')
@@ -155,10 +160,10 @@ test('photo mappings replay after normalized deletion, and retry cleanup does no
     env.MEDIA.get = async () => { throw new Error('temporary unavailability') }
     const deleted = await (await remove(`${b.pictureId},${a.pictureId},${b.pictureId}`)).json()
     env.MEDIA.get = original
-    expect(deleted.data.version).toBe(2)
+    expect(deleted.data).toMatchObject({ version: 2 })
     expect(await (await remove(`${a.pictureId},${b.pictureId}`)).json()).toEqual(deleted)
     expect(await (await send()).json()).toEqual(upload)
-    const current = (await (await request(url)).json()).data
+    const current = (await (await request(url)).json<Payload<Details>>()).data
     expect(current.pictureDataList).toBeNull()
     expect(current.editedAt).toBe(10)
     expect(await one(db, 'SELECT count(*) n FROM exercise_photo_cleanup WHERE attempts=1')).toEqual({ n: 2 })

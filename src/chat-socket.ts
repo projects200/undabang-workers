@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ApiError, id, one, uuid, type Bindings } from './core'
 import { errors } from './errors'
+import { recordFailure } from './repairs'
 import { saveMessage, type Session } from './chat'
 
 const enrolled = `SELECT 1 FROM chatroom_members cm
@@ -127,7 +128,8 @@ export class ChatRoom implements DurableObject {
         await saveMessage(this.env, this.state, session, content, chat => this.broadcast(success('TALK', null, chat)))
       } catch (e) {
         if (e instanceof ApiError) return error(ws, e.message, e.code)
-        console.error('Chat message processing failed', session.roomId)
+        this.state.waitUntil(recordFailure(this.env, 'WS', 'chat', e))
+        console.error('Chat message processing failed')
         error(ws, '시스템 오류가 발생했습니다.')
       }
     })

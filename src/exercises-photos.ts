@@ -121,8 +121,8 @@ export async function remove(c: Ctx, exerciseId: number, picturesOnly: boolean) 
       plan.afterCommit = async () => {
         try {
           await processTasks(c.env, keys.map(object_key => ({ object_key, attempts: 0 })))
-        } catch (error) {
-          console.warn('Exercise photo cleanup remains queued', error)
+        } catch {
+          console.warn('Exercise photo cleanup remains queued')
         }
       }
     }

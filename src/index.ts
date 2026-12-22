@@ -10,12 +10,14 @@ import { media } from './media'
 import { registerMembers } from './members'
 import { deleteExpiredTokens, notifyInactive, registerNotifications } from './notifications'
 import { registerPictureUploads } from './pictures'
+import { recordFailure, repairEndpoint } from './repairs'
 import { handleError, registerPolicies } from './responses'
 import { site } from './site'
 import { registerTimers } from './timers'
 
 export { ChatRoom } from './chat'
 export { NotificationDelivery } from './notifications'
+export { RepairQueue } from './repairs'
 
 const domains = {
   prod: ['https://undabang.site', 'https://www.undabang.site'],
@@ -26,7 +28,13 @@ const allowedHeaders = ['authorization', 'accept', 'content-type', 'x-fcm-token'
 
 export function createApi(guard = authenticate()) {
   const app = new Hono<AppEnv>()
-  app.onError(handleError)
+  app.onError((error, c) => {
+    const response = handleError(error)
+    if (response.status >= 500) {
+      c.executionCtx.waitUntil(recordFailure(c.env, c.req.method, c.req.routePath, error))
+    }
+    return response
+  })
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store')
     c.header('X-Content-Type-Options', 'nosniff')
@@ -69,13 +77,14 @@ const api = createApi()
 async function dispatch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url)
   const host = url.hostname
+  if (url.pathname.startsWith('/_internal/repairs/')) return repairEndpoint(request, env)
   const dev = env.STAGE === 'dev'
   const preview = host === `undabang-${env.STAGE}.pedogunu.workers.dev` || host === 'localhost' || host === '127.0.0.1'
   if (/%2f|%5c|%00|\/\//i.test(url.pathname)) return new Response(null, { status: 400 })
   if (host === 'media.undabang.site' || (preview && url.pathname.startsWith('/media/'))) {
     if (preview) {
       url.pathname = url.pathname.slice('/media'.length)
-      request = new Request(url, request)
+      request = new Request(url, { method: request.method, headers: request.headers, body: request.body })
     }
     return media(request, env)
   }
@@ -89,7 +98,7 @@ async function dispatch(request: Request, env: Bindings, ctx: ExecutionContext):
     if (dev && !preview) {
       if (!url.pathname.startsWith('/dev/')) return new Response(null, { status: 404 })
       url.pathname = url.pathname.slice(4)
-      request = new Request(url, request)
+      request = new Request(url, { method: request.method, headers: request.headers, body: request.body })
     }
     if (url.pathname === '/_health' && request.method === 'GET') {
       const ready = await one(env.DB, 'SELECT 1 FROM policies LIMIT 1')
@@ -139,7 +148,19 @@ export async function schedule(env: Bindings, epoch: number) {
 export default {
   async fetch(request, env, ctx) {
     try { return await dispatch(request, env, ctx) }
-    catch (error) { return handleError(error instanceof Error ? error : new Error()) }
+    catch (error) {
+      const response = handleError(error instanceof Error ? error : new Error())
+      if (response.status >= 500 && !new URL(request.url).pathname.startsWith('/_internal/')) {
+        ctx.waitUntil(recordFailure(env, request.method, 'worker', error))
+      }
+      return response
+    }
   },
-  async scheduled(controller, env) { await schedule(env, controller.scheduledTime) },
+  async scheduled(controller, env, ctx) {
+    try { await schedule(env, controller.scheduledTime) }
+    catch (error) {
+      ctx.waitUntil(recordFailure(env, 'CRON', 'scheduled', error))
+      throw error
+    }
+  },
 } satisfies ExportedHandler<Bindings>
