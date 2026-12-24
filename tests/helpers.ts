@@ -9,7 +9,8 @@ export interface ApiResponse extends Response {
   json<T = Payload>(): Promise<T>
 }
 
-const schema = readFileSync(`${import.meta.dir}/../migrations/0001_undabang.sql`, 'utf8')
+const schema = ['0001_undabang', '0002_oidc']
+  .map(name => readFileSync(`${import.meta.dir}/../migrations/${name}.sql`, 'utf8')).join('\n')
 const member = '11111111-1111-4111-8111-111111111111'
 const other = '22222222-2222-4222-8222-222222222222'
 const values = {

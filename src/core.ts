@@ -13,13 +13,15 @@ export type Bindings = {
   STAGE: 'prod' | 'dev'
   POOL_ID: string
   CLIENT_IDS: string
+  OIDC_ISSUER?: string
+  OIDC_CONFIG?: string
   FIREBASE_SERVICE_ACCOUNT: string
   DEV_WEB_IPS?: string
   SLACK_WEBHOOK?: string
 }
 export type AppEnv = {
   Bindings: Bindings
-  Variables: { memberId: string; subject: string; email: string }
+  Variables: { memberId: string; subject: string; email: string; sessionId?: string }
 }
 export type App = Hono<AppEnv>
 export type Ctx = Context<AppEnv>

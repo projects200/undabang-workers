@@ -9,6 +9,7 @@ import { registerMatching } from './matching'
 import { media } from './media'
 import { registerMembers } from './members'
 import { deleteExpiredTokens, notifyInactive, registerNotifications } from './notifications'
+import { oidc } from './oidc'
 import { registerPictureUploads } from './pictures'
 import { isPreviewHost, previewRequest } from './preview'
 import { recordFailure, repairEndpoint } from './repairs'
@@ -25,6 +26,7 @@ const domains = {
   dev: ['https://dev.undabang.site'],
 }
 function acceptsOrigin(env: Bindings, origin: string) {
+  if (env.OIDC_ISSUER) return origin === env.OIDC_ISSUER
   return domains[env.STAGE].includes(origin) ||
     (env.STAGE === 'dev' && origin.startsWith('https://') && isPreviewHost(origin.slice(8)))
 }
@@ -84,10 +86,13 @@ async function dispatch(request: Request, env: Bindings, ctx: ExecutionContext):
   const host = url.hostname
   if (url.pathname.startsWith('/_internal/repairs/')) return repairEndpoint(request, env)
   const dev = env.STAGE === 'dev'
-  const direct = host === 'localhost' || host === '127.0.0.1' ||
-    (dev ? isPreviewHost(host) : host === 'undabang-prod.pedogunu.workers.dev')
+  const direct = env.OIDC_ISSUER ? url.origin === env.OIDC_ISSUER :
+    host === 'localhost' || host === '127.0.0.1' || (dev ? isPreviewHost(host) : host === 'undabang-prod.pedogunu.workers.dev')
   if (/%2f|%5c|%00|\/\//i.test(url.pathname)) return new Response(null, { status: 400 })
   if (dev && !direct) return new Response(null, { status: 404 })
+  if (env.OIDC_ISSUER && (url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/oauth2/'))) {
+    return oidc(request, env, url)
+  }
   if (!dev) {
     const forwarded = previewRequest(request, env, url)
     if (forwarded) return forwarded instanceof Response ? forwarded : fetch(forwarded)

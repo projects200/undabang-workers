@@ -14,6 +14,7 @@ export async function site(req: Request, env: Bindings, docs = false) {
   const headers = new Headers()
   object.writeHttpMetadata(headers)
   headers.set('X-Content-Type-Options', 'nosniff')
+  if (env.STAGE === 'dev') headers.set('X-Robots-Tag', 'noindex')
   headers.set('ETag', object.httpEtag)
   headers.set('Cache-Control', found && key.startsWith('_next/static/') ? 'public,max-age=31536000,immutable' : 'no-cache')
   if (found && req.headers.get('If-None-Match') === object.httpEtag) return new Response(null, { status: 304, headers })

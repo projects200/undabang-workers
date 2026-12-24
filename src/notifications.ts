@@ -63,10 +63,15 @@ async function logout(c: Ctx) {
   const memberId = c.var.memberId
   const token = c.req.header('X-Fcm-Token')?.trim()
   if (!await one(db, activeMember, memberId)) fail('LOGOUT_FAILED')
+  const changes = []
   if (token) {
-    await run(db, `UPDATE fcm_tokens SET fcm_token_is_active = 0
-      WHERE fcm_token_value = ? AND member_id = ? AND EXISTS (${activeMember})`, token, memberId, memberId)
+    changes.push(stmt(db, `UPDATE fcm_tokens SET fcm_token_is_active = 0
+      WHERE fcm_token_value = ? AND member_id = ? AND EXISTS (${activeMember})`, token, memberId, memberId))
   }
+  if (c.var.sessionId) {
+    changes.push(stmt(db, 'DELETE FROM oidc_sessions WHERE sid=? AND subject=?', c.var.sessionId, memberId))
+  }
+  if (changes.length) await db.batch(changes)
   return ok(null, 'LOGOUT_SUCCESS', 200, '로그아웃 성공')
 }
 

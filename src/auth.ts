@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import type { MiddlewareHandler } from 'hono'
 import { fail, one, run, type AppEnv } from './core'
+import { authenticatedMember } from './sessions'
 
 const jwks = new Map<string, JWTVerifyGetKey>()
 function signingKeys(issuer: string) {
@@ -21,8 +22,20 @@ export function authenticate(resolveKeys = signingKeys): MiddlewareHandler<AppEn
     const { DB, POOL_ID, CLIENT_IDS } = c.env
     const jwt = /^Bearer +([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(c.req.header('Authorization') ?? '')?.[1]
     if (!jwt) fail('AUTHENTICATION_FAILED')
-    const issuer = `https://cognito-idp.ap-northeast-2.amazonaws.com/${POOL_ID}`
     const isAuth = c.req.path.startsWith('/auth/')
+    if (c.env.OIDC_ISSUER) {
+      // A deployment has exactly one issuer. Never fall back to Cognito on verification failure.
+      const session = await authenticatedMember(c.env, jwt, isAuth).catch(error => {
+        if (error instanceof errors.JOSEError) fail('AUTHENTICATION_FAILED')
+        throw error
+      })
+      c.set('sessionId', session.sid)
+      c.set('memberId', session.subject)
+      c.set('subject', session.subject)
+      c.set('email', session.email ?? '')
+      return next()
+    }
+    const issuer = `https://cognito-idp.ap-northeast-2.amazonaws.com/${POOL_ID}`
     let claims
     try {
       claims = (await jwtVerify(jwt, resolveKeys(issuer), {

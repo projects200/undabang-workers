@@ -10,7 +10,8 @@
     "test": "bun test",
     "dev": "wrangler dev",
     "deploy": "python -B -m repair.deploy",
-    "preview": "wrangler preview"
+    "preview": "wrangler preview",
+    "preview:login": "wrangler preview --name login --ignore-base-config --var OIDC_ISSUER:https://login.preview.undabang.site --var WEB_PREFIX:site/42fec6f668845b8d"
   },
   "dependencies": {
     "hono": "4.13.27",
