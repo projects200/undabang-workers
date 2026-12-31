@@ -65,8 +65,16 @@
     ]
   },
   "compatibility_flags": [
-    "global_fetch_strictly_public"
+    "global_fetch_strictly_public",
+    "fetch_redirect_error"
   ],
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 0.05,
+      "invocation_logs": true
+    }
+  },
   "previews": {
     "vars": {
       "STAGE": "dev",
