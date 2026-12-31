@@ -65,9 +65,14 @@
     ]
   },
   "compatibility_flags": [
-    "global_fetch_strictly_public"
+    "global_fetch_strictly_public",
+    "fetch_redirect_error"
   ],
   "previews": {
+    "observability": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    },
     "vars": {
       "STAGE": "dev",
       "POOL_ID": "ap-northeast-2_ZaM3Wit0T",
